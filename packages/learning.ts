@@ -2,7 +2,7 @@ import { fsrs, createEmptyCard, type Grade } from "ts-fsrs";
 import { z } from "zod";
 import Dexie, { type Table } from "dexie";
 import { create } from "zustand";
-import type { Card } from "./schema";
+import { domains, type Card } from "./schema";
 const count = z.number().int().nonnegative();
 const record = z.object({
   id: z.string(),
@@ -109,6 +109,8 @@ export function recommend(cards: Card[], progress: Record<string, Progress>) {
       c,
       score:
         base +
+        Math.min(3, p?.errors ?? 0) -
+        (c.level === "Advanced" && !r ? 1 : 0) +
         (weak.has(c.id) ? 3 : 0) +
         (r ? 1 - engine.get_retrievability(r, new Date(), false) : 0),
       groups: [
@@ -120,23 +122,34 @@ export function recommend(cards: Card[], progress: Record<string, Progress>) {
       ],
     };
   });
-  const sorted = scores.sort((a, b) => b.score - a.score);
-  while (sorted.length) {
+  const sorted = scores.sort((a, b) => a.score - b.score);
+  const queues = Array.from({ length: 5 }, () =>
+    domains.map(() => [] as typeof scores),
+  );
+  for (const item of sorted) {
+    const domain = domains.indexOf(item.c.domain);
+    item.groups.forEach((enabled, index) => {
+      if (enabled) queues[index][domain].push(item);
+    });
+  }
+  const used = new Set<string>();
+  function pick(group: number, allowRepeat = false) {
+    const candidates = queues[group].flatMap((queue) => {
+      while (queue.length && used.has(queue.at(-1)!.c.id)) queue.pop();
+      const next = queue.at(-1);
+      return next && (allowRepeat || next.c.domain !== result.at(-1)?.domain)
+        ? [next]
+        : [];
+    });
+    if (group === 4)
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    return candidates.sort((a, b) => b.score - a.score)[0];
+  }
+  while (result.length < cards.length) {
     const group = shares[result.length % 20];
-    const prev = result.at(-1)?.domain;
-    const match = (s: (typeof scores)[number]) =>
-      s.groups[group] && s.c.domain !== prev;
-    const index = sorted.findIndex(match);
-    const selected = sorted.splice(
-      index < 0
-        ? Math.max(
-            0,
-            sorted.findIndex((s) => s.c.domain !== prev),
-          )
-        : index,
-      1,
-    )[0];
-    result.push(selected.c);
+    const next = pick(group) ?? pick(0) ?? pick(1) ?? pick(4) ?? pick(4, true);
+    used.add(next.c.id);
+    result.push(next.c);
   }
   return result;
 }

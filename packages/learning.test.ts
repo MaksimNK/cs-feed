@@ -54,3 +54,11 @@ test("models", () => {
     "Leader v3",
   );
 });
+test("large catalog keeps every entry once", () => {
+  const catalog = Array.from({ length: 10000 }, (_, i) => ({
+    ...cards[i % cards.length],
+    id: String(i),
+  }));
+  const ranked = recommend(catalog, {});
+  expect(new Set(ranked.map((c) => c.id)).size).toBe(catalog.length);
+});
