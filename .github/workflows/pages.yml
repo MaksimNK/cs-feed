@@ -23,6 +23,9 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm content:validate
       - run: PAGES=1 pnpm build
       - uses: actions/upload-pages-artifact@v3
         with:
